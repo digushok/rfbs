@@ -109,22 +109,12 @@ func (m *Manager) bulkClient(id string) (Profile, *Client, error) {
 	return p, c, nil
 }
 
-func (m *Manager) bulkList(ctx context.Context, p *Profile, c *Client) ([]*BulkOrder, error) {
-	now := time.Now()
-	since := now.AddDate(0, 0, -p.LookbackDays)
-	to := now.Add(24 * time.Hour)
-	out := []*BulkOrder{}
-	if len(p.BulkSKUs) == 0 {
-		return out, nil
-	}
-	skus := map[int64]bool{}
-	for _, v := range p.BulkSKUs {
-		skus[v] = true
-	}
-	known := m.knownStages(p)
+// bulkFetch — заказы склада (0 — всех складов) в указанных статусах.
+func bulkFetch(ctx context.Context, c *Client, warehouseID int64, statuses []string, since, to time.Time) ([]*Posting, error) {
 	seen := map[string]bool{}
-	for _, st := range listStatuses {
-		ps, err := c.ListPostings(ctx, p.WarehouseID, st, since, to)
+	var out []*Posting
+	for _, st := range statuses {
+		ps, err := c.ListPostings(ctx, warehouseID, st, since, to)
 		if err != nil {
 			var oe *OzonError
 			// Как в автоматизации: статус, который Ozon не принимает в фильтре, пропускаем.
@@ -136,23 +126,76 @@ func (m *Manager) bulkList(ctx context.Context, p *Profile, c *Client) ([]*BulkO
 			}
 		}
 		for i := range ps {
-			po := &ps[i]
-			stage, ok, final := realStage(po)
-			if seen[po.PostingNumber] || !ok || final != "" || !bulkMatch(po, skus) {
-				continue
+			if !seen[ps[i].PostingNumber] {
+				seen[ps[i].PostingNumber] = true
+				out = append(out, &ps[i])
 			}
-			seen[po.PostingNumber] = true
-			if stage = max(stage, known[po.PostingNumber]); stage >= StageDelivered {
-				continue
-			}
-			begin, end := po.Window()
-			o := &BulkOrder{PostingNumber: po.PostingNumber, Created: po.InProcessAt.Time, Stage: stage, Status: po.Status,
-				Substatus: po.Substatus, WindowBegin: begin, WindowEnd: end, Products: []BulkProduct{}, posting: po}
-			for _, pr := range po.Products {
-				o.Products = append(o.Products, BulkProduct{SKU: pr.SKU, Name: pr.Name, Quantity: pr.Quantity})
-			}
-			out = append(out, o)
 		}
+	}
+	return out, nil
+}
+
+// Статусы для ручного перевода: рабочие и «отправлен продавцом» (это тоже «Доставляется»).
+var bulkStatuses = append(append([]string{}, listStatuses...), "sent_by_seller")
+
+// Статусы, из которых перевести нельзя, — только чтобы объяснить, почему заказа нет в списке.
+var bulkWaitStatuses = []string{"awaiting_registration", "acceptance_in_progress", "awaiting_approve", "arbitration", "client_arbitration"}
+
+var bulkWaitNames = map[string]string{"awaiting_registration": "ожидает регистрации", "acceptance_in_progress": "идёт приёмка",
+	"awaiting_approve": "ожидает подтверждения", "arbitration": "арбитраж", "client_arbitration": "арбитраж"}
+
+func hasSKU(p *Posting, skus map[int64]bool) bool {
+	for _, pr := range p.Products {
+		if skus[pr.SKU] {
+			return true
+		}
+	}
+	return false
+}
+
+// bulkList — заказы для перевода и пояснения, что из найденного на складе не подошло и почему.
+func (m *Manager) bulkList(ctx context.Context, p *Profile, c *Client) ([]*BulkOrder, []string, error) {
+	now := time.Now()
+	since := now.AddDate(0, 0, -p.LookbackDays)
+	to := now.Add(24 * time.Hour)
+	out := []*BulkOrder{}
+	notes := []string{}
+	if len(p.BulkSKUs) == 0 {
+		return out, notes, nil
+	}
+	skus := map[int64]bool{}
+	for _, v := range p.BulkSKUs {
+		skus[v] = true
+	}
+	known := m.knownStages(p)
+	all, err := bulkFetch(ctx, c, p.WarehouseID, bulkStatuses, since, to)
+	if err != nil {
+		return nil, nil, err
+	}
+	otherSKU, mixed, done := 0, 0, 0
+	for _, po := range all {
+		stage, ok, final := realStage(po)
+		switch {
+		case !ok || final != "" || max(stage, known[po.PostingNumber]) >= StageDelivered:
+			if hasSKU(po, skus) {
+				done++
+			}
+			continue
+		case !hasSKU(po, skus):
+			otherSKU++
+			continue
+		case !bulkMatch(po, skus):
+			mixed++
+			continue
+		}
+		stage = max(stage, known[po.PostingNumber])
+		begin, end := po.Window()
+		o := &BulkOrder{PostingNumber: po.PostingNumber, Created: po.InProcessAt.Time, Stage: stage, Status: po.Status,
+			Substatus: po.Substatus, WindowBegin: begin, WindowEnd: end, Products: []BulkProduct{}, posting: po}
+		for _, pr := range po.Products {
+			o.Products = append(o.Products, BulkProduct{SKU: pr.SKU, Name: pr.Name, Quantity: pr.Quantity})
+		}
+		out = append(out, o)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if !out[i].WindowEnd.Equal(out[j].WindowEnd) {
@@ -160,16 +203,84 @@ func (m *Manager) bulkList(ctx context.Context, p *Profile, c *Client) ([]*BulkO
 		}
 		return out[i].PostingNumber < out[j].PostingNumber
 	})
-	return out, nil
+	if mixed > 0 {
+		notes = append(notes, fmt.Sprintf("С SKU из списка, но в заказе больше одного товара или больше 1 шт.: %d — такие не беру.", mixed))
+	}
+	if done > 0 {
+		notes = append(notes, fmt.Sprintf("С SKU из списка, но уже условно доставлены: %d.", done))
+	}
+	if otherSKU > 0 {
+		notes = append(notes, fmt.Sprintf("Недоставленных заказов с другими SKU: %d.", otherSKU))
+	}
+	return out, notes, nil
 }
 
-// BulkList — заказы склада с SKU из списка, которые ещё можно перевести дальше.
-func (m *Manager) BulkList(ctx context.Context, id string) ([]*BulkOrder, error) {
+// bulkWhyEmpty — ничего не нашлось: ищем заказы с этими SKU там, где обычный поиск не смотрит.
+func (m *Manager) bulkWhyEmpty(ctx context.Context, p *Profile, c *Client) []string {
+	now := time.Now()
+	since := now.AddDate(0, 0, -p.LookbackDays)
+	to := now.Add(24 * time.Hour)
+	skus := map[int64]bool{}
+	for _, v := range p.BulkSKUs {
+		skus[v] = true
+	}
+	notes := []string{fmt.Sprintf("Искал на складе «%s» за последние %d дн.", p.WarehouseName, p.LookbackDays)}
+	wait, err := bulkFetch(ctx, c, p.WarehouseID, bulkWaitStatuses, since, to)
+	if err != nil {
+		return append(notes, err.Error())
+	}
+	count := map[string]int{}
+	for _, po := range wait {
+		if name := bulkWaitNames[po.Status]; name != "" && hasSKU(po, skus) {
+			count[name]++
+		}
+	}
+	for name, n := range count {
+		notes = append(notes, fmt.Sprintf("С этими SKU в статусе «%s»: %d — из него перевести нельзя.", name, n))
+	}
+	wide, err := bulkFetch(ctx, c, 0, bulkStatuses, now.AddDate(0, 0, -90), to)
+	if err != nil {
+		return append(notes, err.Error())
+	}
+	otherWh, old := map[string]int{}, 0
+	for _, po := range wide {
+		if _, ok, final := realStage(po); !ok || final != "" || !hasSKU(po, skus) {
+			continue
+		}
+		switch wh := postingWarehouse(po); {
+		case wh != p.WarehouseID:
+			name := po.DeliveryMethod.Warehouse
+			if name == "" {
+				name = strconv.FormatInt(wh, 10)
+			}
+			otherWh[name]++
+		case po.InProcessAt.Time.Before(since):
+			old++
+		}
+	}
+	for name, n := range otherWh {
+		notes = append(notes, fmt.Sprintf("Есть на другом складе «%s»: %d — выберите этот склад в «Настройках».", name, n))
+	}
+	if old > 0 {
+		notes = append(notes, fmt.Sprintf("Есть созданные раньше, чем %d дн. назад: %d — увеличьте «Смотреть заказы за последние» в «Настройках».", p.LookbackDays, old))
+	}
+	if len(count) == 0 && len(otherWh) == 0 && old == 0 {
+		notes = append(notes, "Недоставленных заказов с этими SKU нет ни на одном складе за 90 дней — проверьте, что вписаны SKU Ozon (не артикулы).")
+	}
+	return notes
+}
+
+// BulkList — заказы склада с SKU из списка, которые ещё можно перевести дальше, и пояснения.
+func (m *Manager) BulkList(ctx context.Context, id string) ([]*BulkOrder, []string, error) {
 	p, c, err := m.bulkClient(id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return m.bulkList(ctx, &p, c)
+	list, notes, err := m.bulkList(ctx, &p, c)
+	if err == nil && len(list) == 0 && len(p.BulkSKUs) > 0 {
+		notes = append(notes, m.bulkWhyEmpty(ctx, &p, c)...)
+	}
+	return list, notes, err
 }
 
 // BulkMove переводит отмеченные заказы на следующий этап; deliver — сразу в «Условно доставлен»
@@ -185,7 +296,7 @@ func (m *Manager) BulkMove(ctx context.Context, id string, items []BulkItem, del
 	if len(items) == 0 {
 		return nil, fmt.Errorf("не отмечено ни одного заказа")
 	}
-	list, err := m.bulkList(ctx, &p, c)
+	list, _, err := m.bulkList(ctx, &p, c)
 	if err != nil {
 		return nil, err
 	}

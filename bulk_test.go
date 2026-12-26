@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -19,7 +20,7 @@ func bulkSetup(t *testing.T, live bool) (*Manager, string, *MockOzon) {
 
 func items(t *testing.T, mgr *Manager, id string, pns ...string) []BulkItem {
 	t.Helper()
-	list, err := mgr.BulkList(context.Background(), id)
+	list, _, err := mgr.BulkList(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +62,7 @@ func TestBulkSteps(t *testing.T) {
 	if !delivered(a) || !delivered(b) {
 		t.Fatalf("не доставлены: %s, %s", a.Substatus, b.Substatus)
 	}
-	list, _ := mgr.BulkList(context.Background(), id)
+	list, _, _ := mgr.BulkList(context.Background(), id)
 	if len(list) != 1 || list[0].PostingNumber != other.PostingNumber {
 		t.Fatalf("доставленные должны уйти из списка, осталось %d", len(list))
 	}
@@ -87,7 +88,7 @@ func TestBulkRemembersLastMile(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		move(t, mgr, id, items(t, mgr, id, a.PostingNumber), false)
 	}
-	list, _ := mgr.BulkList(context.Background(), id)
+	list, _, _ := mgr.BulkList(context.Background(), id)
 	if len(list) != 1 || list[0].Stage != StageLastMile {
 		t.Fatalf("ожидали этап «Курьер в пути»: %+v", list)
 	}
@@ -138,7 +139,7 @@ func TestBulkOnlySingleSKU(t *testing.T) {
 	mgr, id, m := bulkSetup(t, true)
 	one := m.AddPosting("single")
 	pair, double := m.AddPosting("target"), m.AddPosting("double")
-	list, err := mgr.BulkList(context.Background(), id)
+	list, _, err := mgr.BulkList(context.Background(), id)
 	if err != nil || len(list) != 1 || list[0].PostingNumber != one.PostingNumber {
 		t.Fatalf("ожидали один заказ: %v %+v", err, list)
 	}
@@ -155,5 +156,18 @@ func TestParseSKUs(t *testing.T) {
 	}
 	if _, err := parseSKUs("12a"); err == nil {
 		t.Fatal("ожидали ошибку")
+	}
+}
+
+// Пустой список объясняется: другой склад, старый заказ, несколько товаров.
+func TestBulkExplainsEmpty(t *testing.T) {
+	mgr, id, m := bulkSetup(t, true)
+	other := m.AddPosting("single")
+	other.DeliveryMethod.WarehouseID, other.DeliveryMethod.Warehouse = mockWarehouseID+1, "Второй"
+	m.AddPosting("double")
+	list, notes, err := mgr.BulkList(context.Background(), id)
+	text := strings.Join(notes, "\n")
+	if err != nil || len(list) != 0 || !strings.Contains(text, "«Второй»: 1") || !strings.Contains(text, "больше 1 шт.: 1") {
+		t.Fatalf("%v %d %s", err, len(list), text)
 	}
 }

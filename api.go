@@ -614,8 +614,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	s.handle(mux, "/api/bulk/list", func(r *http.Request, b map[string]any) (any, error) {
 		ctx, cancel := ctx30()
 		defer cancel()
-		orders, err := s.mgr.BulkList(ctx, s.id(r, b))
-		return map[string]any{"orders": orders}, err
+		orders, notes, err := s.mgr.BulkList(ctx, s.id(r, b))
+		return map[string]any{"orders": orders, "notes": notes}, err
 	})
 	s.handle(mux, "/api/bulk/skus", func(r *http.Request, b map[string]any) (any, error) {
 		skus, err := parseSKUs(str(b, "text"))

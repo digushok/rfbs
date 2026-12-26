@@ -423,7 +423,7 @@ function renderLog() {
 const STAGES = ['Ожидает сборки', 'Собран', 'Доставляется', 'Курьер в пути'];
 const ACTIONS = ['Собрать', 'Доставляется', 'Курьер в пути', 'Условно доставлен']; // шаг из этапа i
 // Все найденные заказы отмечены сразу; здесь помним только снятые отметки.
-let bulk = [], bulkOff = new Set(), bulkShop = '', bulkBusy = false, bulkReq = 0, bulkState = '';
+let bulkNotes = [], bulk = [], bulkOff = new Set(), bulkShop = '', bulkBusy = false, bulkReq = 0, bulkState = '';
 
 const bulkVisible = () => { const f = $('#bulkFilter input:checked').value; return bulk.filter(o => f === '' || o.stage === +f); };
 const bulkPicked = () => bulkVisible().filter(o => !bulkOff.has(o.posting_number));
@@ -433,7 +433,7 @@ async function loadBulk() {
   if (!S.profile) return;
   const id = S.profile.id, req = ++bulkReq;
   if (bulkShop !== id) {
-    bulkShop = id; bulk = []; bulkOff.clear(); $('#bulkMsg').innerHTML = '';
+    bulkShop = id; bulk = []; bulkNotes = []; bulkOff.clear(); $('#bulkMsg').innerHTML = '';
     $('#bulkSkus').value = (S.profile.bulk_skus || []).join('\n');
   }
   bulkState = 'Загружаю заказы из Ozon…'; renderBulk();
@@ -441,6 +441,7 @@ async function loadBulk() {
     const j = await api('/api/bulk/list?id=' + id);
     if (req !== bulkReq) return;
     bulk = j.orders || [];
+    bulkNotes = j.notes || [];
     bulkState = 'Обновлено в ' + fmt(new Date().toISOString());
   } catch (e) {
     if (req !== bulkReq) return;
@@ -475,6 +476,8 @@ function renderBulk() {
   // Идущая очередь с отменой нецелевых отменила бы такой заказ раньше, чем его переведут.
   const queued = new Set((S.profile.batches || []).filter(b => b.state !== 'done' && b.state !== 'skipped').flatMap(b => [b.sku1, b.sku2]));
   const clash = S.profile.cancel_foreign ? saved.filter(x => queued.has(x)) : [];
+  $('#bulkNotes').classList.toggle('hidden', !bulkNotes.length);
+  $('#bulkNotes').innerHTML = bulkNotes.map(n => `<div>${esc(n)}</div>`).join('');
   $('#bulkWarn').classList.toggle('hidden', !clash.length);
   $('#bulkWarn').textContent = clash.length ? `Включена отмена нецелевых заказов, а SKU ${clash.join(', ')} есть в очереди: пока очередь идёт, программа будет отменять такие заказы.` : '';
   $('#bulkInfo').textContent = bulkState + (S.profile && !S.profile.live ? ' · тестовый режим: в Ozon ничего не меняется' : '');
@@ -513,7 +516,7 @@ $('#bulkFind').onclick = async () => {
   try {
     await api('/api/bulk/skus', { id: S.profile.id, text: $('#bulkSkus').value });
     await loadState();
-    bulkOff.clear(); bulk = [];
+    bulkOff.clear(); bulk = []; bulkNotes = [];
     $('#bulkSkus').value = (S.profile.bulk_skus || []).join('\n');
     await loadBulk();
   } catch (e) { toast(e.message, true); }
