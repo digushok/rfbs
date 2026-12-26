@@ -264,13 +264,16 @@ func (c *Client) ListPostings(ctx context.Context, warehouseID int64, status str
 	var all []Posting
 	cursor := ""
 	for {
+		filter := map[string]any{
+			"since":    since.UTC().Format(time.RFC3339),
+			"to":       to.UTC().Format(time.RFC3339),
+			"statuses": []string{status},
+		}
+		if warehouseID != 0 { // 0 — по всем складам
+			filter["warehouse_ids"] = []string{strconv.FormatInt(warehouseID, 10)}
+		}
 		req := map[string]any{
-			"filter": map[string]any{
-				"since":         since.UTC().Format(time.RFC3339),
-				"to":            to.UTC().Format(time.RFC3339),
-				"statuses":      []string{status},
-				"warehouse_ids": []string{strconv.FormatInt(warehouseID, 10)},
-			},
+			"filter":   filter,
 			"limit":    100,
 			"sort_dir": "ASC",
 			"with":     map[string]any{"analytics_data": true},
