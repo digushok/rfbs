@@ -611,6 +611,29 @@ func (s *Server) Routes(mux *http.ServeMux) {
 		return map[string]any{"ok": true}, s.mgr.ResetTest(s.id(r, b))
 	})
 
+	s.handle(mux, "/api/bulk/list", func(r *http.Request, b map[string]any) (any, error) {
+		ctx, cancel := ctx30()
+		defer cancel()
+		orders, err := s.mgr.BulkList(ctx, s.id(r, b))
+		return map[string]any{"orders": orders}, err
+	})
+	s.handle(mux, "/api/bulk/skus", func(r *http.Request, b map[string]any) (any, error) {
+		skus, err := parseSKUs(str(b, "text"))
+		if err != nil {
+			return nil, err
+		}
+		_, err = s.store.Update(s.id(r, b), func(p *Profile) { p.BulkSKUs = skus })
+		return map[string]any{"skus": skus}, err
+	})
+	s.handle(mux, "/api/bulk/move", func(r *http.Request, b map[string]any) (any, error) {
+		// «Собрать» идёт по одному заказу — даём много времени.
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		deliver, _ := b["deliver"].(bool)
+		res, err := s.mgr.BulkMove(ctx, s.id(r, b), parseBulkItems(b["items"]), deliver)
+		return map[string]any{"results": res}, err
+	})
+
 	s.handle(mux, "/api/demo/order", func(r *http.Request, b map[string]any) (any, error) {
 		id := s.id(r, b)
 		p, ok := s.store.Get(id)

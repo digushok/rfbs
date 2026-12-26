@@ -419,13 +419,118 @@ function renderLog() {
   if (atBottom) box.scrollTop = box.scrollHeight;
 }
 
+// ---------------- вручную: заказы по списку SKU, все разом на следующий статус ----------------
+const STAGES = ['Ожидает сборки', 'Собран', 'Доставляется', 'Курьер в пути'];
+const ACTIONS = ['Собрать', 'Доставляется', 'Курьер в пути', 'Условно доставлен']; // шаг из этапа i
+// Все найденные заказы отмечены сразу; здесь помним только снятые отметки.
+let bulk = [], bulkOff = new Set(), bulkShop = '', bulkBusy = false, bulkReq = 0, bulkState = '';
+
+const bulkVisible = () => { const f = $('#bulkFilter input:checked').value; return bulk.filter(o => f === '' || o.stage === +f); };
+const bulkPicked = () => bulkVisible().filter(o => !bulkOff.has(o.posting_number));
+const bulkOpen = () => !$('#tab-bulk').classList.contains('hidden');
+
+async function loadBulk() {
+  if (!S.profile) return;
+  const id = S.profile.id, req = ++bulkReq;
+  if (bulkShop !== id) {
+    bulkShop = id; bulk = []; bulkOff.clear(); $('#bulkMsg').innerHTML = '';
+    $('#bulkSkus').value = (S.profile.bulk_skus || []).join('\n');
+  }
+  bulkState = 'Загружаю заказы из Ozon…'; renderBulk();
+  try {
+    const j = await api('/api/bulk/list?id=' + id);
+    if (req !== bulkReq) return;
+    bulk = j.orders || [];
+    bulkState = 'Обновлено в ' + fmt(new Date().toISOString());
+  } catch (e) {
+    if (req !== bulkReq) return;
+    bulkState = e.message;
+  }
+  renderBulk();
+}
+
+function renderBulk() {
+  const rows = bulkVisible();
+  const win = o => o.window_end && !o.window_end.startsWith('0001') ? `${fmt(o.window_begin, true)} – ${fmt(o.window_end, true).slice(-5)}` : '<span class="muted">нет данных</span>';
+  $('#bulkTable tbody').innerHTML = rows.map(o => {
+    const on = !bulkOff.has(o.posting_number);
+    return `<tr data-pn="${esc(o.posting_number)}" class="${on ? 'sel' : ''}">
+      <td><input type="checkbox" ${on ? 'checked' : ''}></td>
+      <td><div class="pn">${esc(o.posting_number)}</div><div class="muted small">создан ${fmt(o.created, true)}</div></td>
+      <td>${o.products.map(p => `<div>${p.quantity} × ${p.sku} <span class="muted small">${esc(p.name)}</span></div>`).join('')}</td>
+      <td class="st">${win(o)}</td>
+      <td><span class="chip">${STAGES[o.stage]}</span></td>
+      <td><span class="chip next">${ACTIONS[o.stage]}</span></td></tr>`;
+  }).join('') || `<tr><td colspan="6" class="muted">${bulk.length ? 'В этом статусе заказов нет' : (S.profile.bulk_skus || []).length ? 'Заказов с этими SKU нет' : 'Впишите SKU и нажмите «Найти заказы»'}</td></tr>`;
+  $('#bulkCount').textContent = bulk.length ? `· ${bulk.length}` : '';
+  $('#bulkAll').checked = rows.length > 0 && rows.every(o => !bulkOff.has(o.posting_number));
+  const sel = bulkPicked(), n = sel.length, steps = [...new Set(sel.map(o => o.stage))];
+  const go = $('#bulkGo');
+  go.disabled = !n || bulkBusy;
+  go.textContent = bulkBusy ? 'Перевожу…' : !n ? (rows.length ? 'Отметьте заказы' : 'Нет заказов') : steps.length === 1 ? `${ACTIONS[steps[0]]} (${n})` : `Перевести на следующий статус (${n})`;
+  $('#bulkDeliver').classList.toggle('hidden', !(n && sel.every(o => o.stage === 2)));
+  $('#bulkDeliver').disabled = bulkBusy;
+  const saved = S.profile.bulk_skus || [];
+  $('#bulkSkuInfo').textContent = saved.length ? `SKU в списке: ${saved.length} · найдено заказов: ${bulk.length}` : '';
+  // Идущая очередь с отменой нецелевых отменила бы такой заказ раньше, чем его переведут.
+  const queued = new Set((S.profile.batches || []).filter(b => b.state !== 'done' && b.state !== 'skipped').flatMap(b => [b.sku1, b.sku2]));
+  const clash = S.profile.cancel_foreign ? saved.filter(x => queued.has(x)) : [];
+  $('#bulkWarn').classList.toggle('hidden', !clash.length);
+  $('#bulkWarn').textContent = clash.length ? `Включена отмена нецелевых заказов, а SKU ${clash.join(', ')} есть в очереди: пока очередь идёт, программа будет отменять такие заказы.` : '';
+  $('#bulkInfo').textContent = bulkState + (S.profile && !S.profile.live ? ' · тестовый режим: в Ozon ничего не меняется' : '');
+}
+
+async function moveBulk(deliver) {
+  const id = S.profile.id, sel = bulkPicked();
+  if (!sel.length || bulkBusy) return;
+  const lines = [0, 1, 2, 3].map(s => [s, sel.filter(o => o.stage === s).length]).filter(x => x[1])
+    .map(([s, c]) => `${STAGES[s]} → <b>${deliver ? ACTIONS[3] : ACTIONS[s]}</b>: ${c}`).join('<br>');
+  const warn = S.profile.live ? 'Статусы изменятся в Ozon по-настоящему, вернуть их назад нельзя.' : 'Тестовый режим: в Ozon ничего не изменится.';
+  if (!(await confirmBox(`<h3>Перевести отмеченные заказы (${sel.length})?</h3><p>${lines}</p><p class="muted">${warn}</p>`, 'Перевести'))) return;
+  bulkBusy = true; renderBulk();
+  try {
+    const j = await api('/api/bulk/move', { id, deliver, items: sel.map(o => ({ posting_number: o.posting_number, from: o.stage })) });
+    const res = j.results || [], bad = res.filter(r => !r.ok);
+    $('#bulkMsg').innerHTML = `<div class="${bad.length ? 'err' : S.profile.live ? 'ok' : 'test'}">${S.profile.live ? 'Переведено' : '[ТЕСТ] Переведено бы'}: ${res.length - bad.length} из ${res.length}</div>`
+      + bad.map(r => `<div class="err"><b>${esc(r.posting_number)}</b> — ${esc(r.text)}</div>`).join('');
+  } catch (e) { $('#bulkMsg').innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  bulkBusy = false;
+  await loadBulk();
+  refreshLog();
+}
+
+$('#bulkTable tbody').addEventListener('click', e => {
+  const tr = e.target.closest('tr[data-pn]');
+  if (!tr || bulkBusy) return;
+  const pn = tr.dataset.pn;
+  bulkOff.has(pn) ? bulkOff.delete(pn) : bulkOff.add(pn);
+  renderBulk();
+});
+$('#bulkAll').onchange = e => { bulkVisible().forEach(o => e.target.checked ? bulkOff.delete(o.posting_number) : bulkOff.add(o.posting_number)); renderBulk(); };
+// Переводятся только заказы, которые видно на экране (с учётом фильтра по статусу).
+$$('#bulkFilter input').forEach(i => i.onchange = renderBulk);
+$('#bulkFind').onclick = async () => {
+  try {
+    await api('/api/bulk/skus', { id: S.profile.id, text: $('#bulkSkus').value });
+    await loadState();
+    bulkOff.clear(); bulk = [];
+    $('#bulkSkus').value = (S.profile.bulk_skus || []).join('\n');
+    await loadBulk();
+  } catch (e) { toast(e.message, true); }
+};
+$('#bulkReload').onclick = loadBulk;
+$('#bulkGo').onclick = () => moveBulk(false);
+$('#bulkDeliver').onclick = () => moveBulk(true);
+setInterval(() => { if (bulkOpen() && !bulkBusy && !document.hidden) loadBulk(); }, 30000);
+
 // ---------------- события ----------------
 $$('.tabs button').forEach(b => b.onclick = () => {
   $$('.tabs button').forEach(x => x.classList.toggle('on', x === b));
   $$('.tab').forEach(t => t.classList.toggle('hidden', t.id !== 'tab-' + b.dataset.tab));
+  if (b.dataset.tab === 'bulk') loadBulk();
   if (b.dataset.tab === 'log') { renderLog(); const box = $('#logList'); box.scrollTop = box.scrollHeight; }
 });
-$('#shopSel').onchange = async e => { await api('/api/profile/select', { id: e.target.value }); run = null; queueEdit = null; tplName = ''; tplEdit = {}; await loadState(); refreshRun(); refreshLog(); loadProducts(); };
+$('#shopSel').onchange = async e => { await api('/api/profile/select', { id: e.target.value }); run = null; queueEdit = null; tplName = ''; tplEdit = {}; await loadState(); refreshRun(); refreshLog(); loadProducts(); if (bulkOpen()) loadBulk(); };
 $('#quitBtn').onclick = async () => {
   const anyRun = S.shops.some(s => s.running);
   if (!(await confirmBox(`<h3>Закрыть программу?</h3>${anyRun ? '<p>Очередь продолжится при следующем запуске программы. Пока программа закрыта, статусы заказов не меняются.</p>' : ''}`, 'Закрыть'))) return;

@@ -30,6 +30,7 @@ type Profile struct {
 	Templates     []QueueTemplate `json:"templates"`       // сохранённые очереди
 	StockCheckMin int             `json:"stock_check_min"` // как часто проверять остаток завершённых пар, мин. (0 — 10)
 	CancelForeign bool            `json:"cancel_foreign"`  // отменять нецелевые заказы с SKU из очереди
+	BulkSKUs      []int64         `json:"bulk_skus,omitempty"`
 	SKU1          int64           `json:"sku1,omitempty"`
 	SKU2          int64           `json:"sku2,omitempty"`
 	StockQty      int             `json:"stock_qty,omitempty"`
@@ -105,6 +106,7 @@ func (p *Profile) Prestock() int {
 func (p *Profile) clone() Profile {
 	c := *p
 	c.Batches = append([]Batch(nil), p.Batches...)
+	c.BulkSKUs = append([]int64(nil), p.BulkSKUs...)
 	c.Templates = make([]QueueTemplate, len(p.Templates))
 	for i, t := range p.Templates {
 		t.Rows = append([]TplRow(nil), t.Rows...)

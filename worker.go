@@ -904,10 +904,13 @@ type Manager struct {
 	mu      sync.Mutex
 	workers map[string]*Worker
 	logs    map[string]*ShopLog
+
+	bulkMu   sync.Mutex                // ручной перевод («Вручную») — по одному
+	bulkDone map[string]map[string]int // магазин → отправление → этап, переведённый вручную из программы
 }
 
 func NewManager(dir string, store *Store, mocks *MockRegistry) *Manager {
-	return &Manager{dir: dir, store: store, mocks: mocks, workers: map[string]*Worker{}, logs: map[string]*ShopLog{}}
+	return &Manager{dir: dir, store: store, mocks: mocks, workers: map[string]*Worker{}, logs: map[string]*ShopLog{}, bulkDone: map[string]map[string]int{}}
 }
 
 func (m *Manager) Log(id string) *ShopLog {
