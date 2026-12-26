@@ -202,3 +202,12 @@ input.full { width: 100%; margin-top: 6px; }
 .modal-btns { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 .modal-btns .btn { width: 100%; justify-content: center; }
 @media (max-width: 600px) { .tplsel { min-width: 0; width: 100%; } .qbar .btn.lg { flex: 1; } }
+/* вручную */
+#bulkTable tbody tr[data-pn] { cursor: pointer; }
+#bulkTable tr.sel td { background: var(--accent-soft); }
+#bulkTable input[type=checkbox], #bulkAll { width: 17px; height: 17px; }
+#bulkTable tbody input { pointer-events: none; }
+#bulkMsg { margin: 0 0 12px; max-height: 180px; overflow: auto; }
+#bulkMsg:empty { display: none; }
+textarea { width: 100%; resize: vertical; border: 1px solid transparent; border-radius: var(--r-sm); padding: 8px 10px; background: var(--field); }
+textarea:focus { outline: none; border-color: var(--accent); background: #fff; box-shadow: 0 0 0 3px var(--accent-soft); }

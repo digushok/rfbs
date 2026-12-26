@@ -13,6 +13,7 @@
     <div class="brand"><img src="icon.svg" alt="" class="logo"><div><b>Ozon rFBS</b><span>остатки и статусы заказов</span></div></div>
     <nav class="tabs">
       <button data-tab="orders" class="on">Заказы</button>
+      <button data-tab="bulk">Вручную</button>
       <button data-tab="log">Журнал</button>
       <button data-tab="settings">Настройки</button>
     </nav>
@@ -96,6 +97,40 @@
         <tbody></tbody>
       </table></div>
     </details>
+  </section>
+
+  <!-- ======================= ВРУЧНУЮ ======================= -->
+  <section id="tab-bulk" class="tab hidden">
+    <div class="card">
+      <div class="card-h"><div><h2>Перевести статусы разом <span class="muted" id="bulkCount"></span></h2><p class="sub">Впишите SKU — программа найдёт на складе недоставленные заказы из одного такого товара (1 шт.). Одна кнопка переводит их все на следующий статус: Собрать → Доставляется → Курьер в пути → Условно доставлен. Очередь для этого запускать не нужно</p></div>
+        <div class="actions">
+          <div class="seg" id="bulkFilter">
+            <label><input type="radio" name="bf" value="" checked><span>Все</span></label>
+            <label><input type="radio" name="bf" value="0"><span>Ожидает сборки</span></label>
+            <label><input type="radio" name="bf" value="1"><span>Собран</span></label>
+            <label><input type="radio" name="bf" value="2"><span>Доставляется</span></label>
+            <label><input type="radio" name="bf" value="3"><span>Курьер в пути</span></label>
+          </div>
+          <button class="btn ghost" id="bulkReload" title="Загрузить заказы из Ozon заново">↻ Обновить</button>
+        </div>
+      </div>
+      <label class="fld">Список SKU (через пробел, запятую или с новой строки)
+        <textarea id="bulkSkus" rows="3" placeholder="5980291763, 5980291764"></textarea></label>
+      <div class="row wrap" style="margin-bottom:14px"><button class="btn soft" id="bulkFind">Найти заказы</button><span class="muted small" id="bulkSkuInfo"></span></div>
+      <div id="bulkWarn" class="banner warn hidden"></div>
+      <div class="qbar">
+        <div class="row wrap tight">
+          <button class="btn primary lg" id="bulkGo" disabled>Нет заказов</button>
+          <button class="btn soft lg hidden" id="bulkDeliver" title="Пропустить «Курьер в пути»">Сразу «Условно доставлен»</button>
+        </div>
+        <div class="runinfo" id="bulkInfo"></div>
+      </div>
+      <div id="bulkMsg" class="msgs"></div>
+      <div class="scroll tablebox"><table class="grid" id="bulkTable">
+        <thead><tr><th style="width:36px"><input type="checkbox" id="bulkAll" title="Отметить или снять все"></th><th>Отправление</th><th>Состав</th><th>Окно доставки</th><th>Сейчас</th><th>Следующий шаг</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
   </section>
 
   <!-- ======================= ЖУРНАЛ ======================= -->
