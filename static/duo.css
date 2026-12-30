@@ -1,0 +1,42 @@
+/* Внешний экран iPhone Duo. Общий файл пяти программ Ozon (вместе с duo.js).
+   Справа система держит полосу 84 точки (env(safe-area-inset-right)): вырез, часы, заряд — под ней ничего не кладём.
+   html.duo-in — такая полоса есть; html.duo — в ней стоят наши кнопки разделов. На других экранах отступы равны нулю. */
+:root { --duo-l: env(safe-area-inset-left, 0px); --duo-r: env(safe-area-inset-right, 0px); --duo-b: env(safe-area-inset-bottom, 0px); }
+body { padding-left: var(--duo-l); padding-right: var(--duo-r); }
+.duo-rail, .duo-menu { display: none; }
+
+.foot-bar, html.m .actionbar, html.duo-in .actionbar { left: var(--duo-l); right: var(--duo-r); }
+html.duo-in :is(#anFilters, #picker) { right: var(--duo-r) !important; }
+html.duo-in :is(.gb-bar, .an-met) { right: calc(var(--duo-r) + 8px); }
+html.duo-in .modal { padding-right: var(--duo-r); }
+html.duo-in .modal-box { width: 100%; max-width: 100%; min-width: 0; }
+html.duo-in :is(.toast, .job-box, .an-load) { left: calc((100% - var(--duo-r)) / 2); max-width: calc(100% - var(--duo-r) - 20px); }
+
+html.duo .duo-rail {
+  position: fixed; top: 0; right: 0; bottom: 0; width: var(--duo-r); z-index: 19;
+  display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+  padding: 256px 0 max(12px, var(--duo-b)); background: var(--card, #fff); border-left: 1px solid var(--line, #e3e4e8);
+}
+.duo-i, .duo-mi { border: 0; background: none; box-shadow: none; margin: 0; font: inherit; color: var(--muted, #6b7080); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.duo-i { flex: 0 0 56px; width: 100%; min-width: 0; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; line-height: 14px; font-weight: 500; }
+.duo-i svg { box-sizing: content-box; width: 22px; height: 22px; padding: 4px 13px; border-radius: 15px; }
+:is(.duo-i, .duo-mi) svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.duo-i.on, .duo-mi.on { color: var(--accent, #0b6bf2); }
+.duo-i.on svg { background: var(--accent-soft, #e8f1fe); }
+html.duo .duo-menu:not([hidden]) {
+  position: fixed; right: calc(var(--duo-r) + 8px); bottom: max(12px, var(--duo-b)); z-index: 39; min-width: 190px;
+  display: block; padding: 6px; background: var(--card, #fff); border: 1px solid var(--line, #e3e4e8); border-radius: 14px; box-shadow: 0 12px 40px rgba(20, 22, 31, .22);
+}
+.duo-mi { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 46px; padding: 0 12px; border-radius: 10px; font-size: 15px; color: var(--ink, #141821); text-align: left; }
+.duo-mi.on { background: var(--accent-soft, #e8f1fe); }
+.duo-mi svg { width: 20px; height: 20px; }
+
+/* разделы переехали вправо: в шапке остаются название и магазин, одной строкой */
+html.duo :is(.top .tabs, .burger, .mnav) { display: none !important; }
+html.duo .top .top-in { flex-wrap: nowrap; gap: 10px; height: auto; min-height: 48px; padding: 6px 12px; }
+html.duo .top .shop { flex: 0 1 auto; width: auto; margin-left: auto; min-width: 0; }
+html.duo .top .shop select { min-width: 0; max-width: 150px; }
+html.duo .top .brand { flex: 1 1 auto; min-width: 0; }
+html.duo .top .brand > div { display: block; min-width: 0; }
+html.duo .top .brand b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+html.duo .top .brand > div > span:not(.cur-tab) { display: none; }

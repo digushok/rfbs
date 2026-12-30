@@ -211,3 +211,20 @@ input.full { width: 100%; margin-top: 6px; }
 #bulkMsg:empty { display: none; }
 textarea { width: 100%; resize: vertical; border: 1px solid transparent; border-radius: var(--r-sm); padding: 8px 10px; background: var(--field); }
 textarea:focus { outline: none; border-color: var(--accent); background: #fff; box-shadow: 0 0 0 3px var(--accent-soft); }
+/* телефон и внешний экран iPhone Duo */
+@media (max-width: 700px) {
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  .top-in { gap: 8px 12px; padding: 8px 12px; }
+  .shop { min-width: 0; }
+  .shop select { min-width: 0; max-width: 200px; }
+  main { padding: 8px 10px 60px; }
+  .card { padding: 14px; margin-bottom: 10px; }
+  .card-h { gap: 10px; margin-bottom: 12px; }
+  .card-h > div:not(.actions) { flex-basis: 220px; }
+  .card-h .actions { flex-wrap: wrap; min-width: 0; max-width: 100%; margin-left: 0; }
+  .card .row { flex-wrap: wrap; }
+  .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .seg label { flex: none; } .seg span { white-space: nowrap; padding-inline: 12px; }
+  .dot { flex: none; }
+  .shoprow { flex-wrap: wrap; }
+}
